@@ -31,11 +31,43 @@ function render(){const active=countActive();$("total").textContent=active.reduc
  const q=normalize($("search").value);let shown=active.filter(x=>(filter==="Tous"||(filter==="À compter"?x.quantity===null:x.category===filter))&&(!q||normalize(x.name+" "+x.notes).includes(q)));
  if(loading){$("list").innerHTML='<div class="empty">Chargement de votre inventaire…</div>';return}
  if(!shown.length){$("list").innerHTML='<div class="empty">Aucun article'+(q?' correspondant.':'.')+'</div>';return}
- $("list").innerHTML=["Articles","Utilitaires","Autres"].map(cat=>{const group=shown.filter(x=>x.category===cat);if(!group.length)return "";return '<section><div class="group-head"><span>'+cat+'</span><span>'+group.reduce((s,x)=>s+(x.quantity??0),0).toLocaleString("fr-FR")+' pièces</span></div>'+group.map(x=>'<article class="item" data-id="'+html(x.id)+'"><div class="item-info">'+(x.photo_url&&/^https:\/\/res\.cloudinary\.com\//.test(x.photo_url)?'<img class="thumb" alt="" src="'+html(x.photo_url)+'" loading="lazy">':'')+'<div class="item-text"><div class="item-title">'+html(x.name)+'</div>'+(x.quantity===null?'<div class="item-note unknown">À compter</div>':x.notes?'<div class="item-note">'+html(x.notes)+'</div>':'')+'</div><button type="button" class="edit" data-action="edit" aria-label="Modifier '+html(x.name)+'">'+iconEdit+'</button></div><div class="counter"><button type="button" data-action="minus" aria-label="Retirer une unité de '+html(x.name)+'" '+((x.quantity===null||x.quantity<=0)?"disabled":"")+'>−</button><button type="button" class="number '+(x.quantity===null?'pending':'')+'" data-action="quantity" aria-label="Saisir la quantité de '+html(x.name)+'">'+(x.quantity===null?'—':x.quantity)+'</button><button type="button" class="plus" data-action="plus" aria-label="Ajouter une unité de '+html(x.name)+'">+</button></div></article>').join("")+'</section>'}).join("")
+ $("list").innerHTML=["Articles","Utilitaires","Autres"].map(cat=>{const group=shown.filter(x=>x.category===cat);if(!group.length)return "";return '<section><div class="group-head"><span>'+cat+'</span><span>'+group.reduce((s,x)=>s+(x.quantity??0),0).toLocaleString("fr-FR")+' pièces</span></div>'+group.map(x=>'<article class="item" data-id="'+html(x.id)+'"><div class="item-info">'+(x.photo_url&&/^https:\/\/res\.cloudinary\.com\//.test(x.photo_url)?'<img class="thumb" alt="" src="'+html(x.photo_url)+'" loading="lazy">':'')+'<div class="item-text"><div class="item-title">'+html(x.name)+'</div>'+(x.quantity===null?'<div class="item-note unknown">À compter</div>':x.notes?'<div class="item-note">'+html(x.notes)+'</div>':'')+'</div><button type="button" class="edit" data-action="edit" aria-label="Modifier '+html(x.name)+'">'+iconEdit+'</button></div><div class="counter"><button type="button" data-action="minus" aria-label="Retirer une unité de '+html(x.name)+'" '+((x.quantity===null||x.quantity<=0)?"disabled":"")+'>−</button><button type="button" class="number '+(x.quantity===null?'pending':'')+'" data-action="quantity" aria-label="Saisir la quantité de '+html(x.name)+'">'+(x.quantity===null?'—':x.quantity)+'</button><button type="button" class="plus" data-action="plus" aria-label="Ajouter une unité de '+html(x.name)+'">+</button><button type="button" class="bulk-plus" data-action="bulk" title="Ajouter plusieurs unités" aria-label="Ajouter plusieurs unités de '+html(x.name)+'"><span>+</span><small>Lot</small></button></div></article>').join("")+'</section>'}).join("")
 }
-$("list").addEventListener("click",e=>{const b=e.target.closest("[data-action]"),item=b&&b.closest("[data-id]");if(!item)return;const row=rows.find(x=>x.id===item.dataset.id);if(!row)return;switch(b.dataset.action){case "plus":change(row,{quantity:Math.min((row.quantity??0)+1,1000000)});break;case "minus":change(row,{quantity:Math.max((row.quantity??0)-1,0)});break;case "edit":openEditor(row);break;case "quantity":openEditor(row,true);break}});
+$("list").addEventListener("click",e=>{const b=e.target.closest("[data-action]"),item=b&&b.closest("[data-id]");if(!item)return;const row=rows.find(x=>x.id===item.dataset.id);if(!row)return;switch(b.dataset.action){case "plus":change(row,{quantity:Math.min((row.quantity??0)+1,1000000)});break;case "minus":change(row,{quantity:Math.max((row.quantity??0)-1,0)});break;case "bulk":openBulk(row);break;case "edit":openEditor(row);break;case "quantity":openEditor(row,true);break}});
 function change(row,patch){Object.assign(row,patch);pending.set(row.id,{...(pending.get(row.id)||{}),...patch,updated_at:new Date().toISOString()});errors.delete(row.id);render();flush(row.id)}
 async function flush(id){if(working.has(id))return;const patch=pending.get(id);if(!patch)return;working.add(id);pending.delete(id);updateStatus();try{await request(resource+"?id=eq."+encodeURIComponent(id),{method:"PATCH",headers:{Prefer:"return=minimal"},body:JSON.stringify(patch)});errors.delete(id)}catch(e){pending.set(id,{...patch,...(pending.get(id)||{})});errors.add(id)}finally{working.delete(id);updateStatus();if(pending.has(id)&&!errors.has(id))flush(id)}}
+
+let bulkId=null;
+function openBulk(row){
+  bulkId=row.id;
+  $("bulkName").textContent=row.name;
+  $("bulkCurrent").textContent=row.quantity===null?"Quantité actuelle : non comptée":"Quantité actuelle : "+row.quantity.toLocaleString("fr-FR");
+  $("bulkAmount").value="";
+  $("bulkAmount").max=String(1000000-(row.quantity??0));
+  $("bulkError").textContent="";
+  updateBulkPreview();
+  $("bulkDialog").showModal();
+  $("bulkAmount").focus();
+}
+function updateBulkPreview(){
+  const row=rows.find(x=>x.id===bulkId&&!x.archived), amount=Number($("bulkAmount").value);
+  const valid=!!row&&$("bulkAmount").value!==""&&Number.isInteger(amount)&&amount>0&&(row.quantity??0)+amount<=1000000;
+  $("bulkTotal").textContent=valid?((row.quantity??0)+amount).toLocaleString("fr-FR"):"—";
+  $("bulkSubmit").disabled=!valid;
+  $("bulkSubmit").textContent=valid?"Ajouter "+amount.toLocaleString("fr-FR"):"Ajouter";
+  return valid;
+}
+$("bulkAmount").addEventListener("input",updateBulkPreview);
+$("closeBulk").onclick=()=>$("bulkDialog").close();
+$("bulkForm").addEventListener("submit",e=>{
+  e.preventDefault();
+  if(!updateBulkPreview()){$("bulkError").textContent="Saisissez un nombre entier positif valide.";return}
+  const row=rows.find(x=>x.id===bulkId&&!x.archived);
+  const amount=Number($("bulkAmount").value);
+  change(row,{quantity:(row.quantity??0)+amount});
+  $("bulkDialog").close();
+  toast("+"+amount.toLocaleString("fr-FR")+" • "+row.name);
+});
 $("add").onclick=()=>openEditor(null);
 function openEditor(row,qty=false){editing=row?row.id:null;$("dialogTitle").textContent=row?"Modifier l’article":"Nouvel article";$("name").value=row?.name||"";$("category").value=row?.category||(["Articles","Utilitaires","Autres"].includes(filter)?filter:"Articles");$("quantity").value=row?.quantity??"";$("notes").value=row?.notes||"";$("photo").value="";$("photoBox").hidden=false;$("preview").hidden=!row?.photo_url;if(row?.photo_url)$("preview").src=row.photo_url;else $("preview").removeAttribute("src");$("archive").hidden=!row;$("editError").textContent="";$("save").disabled=false;$("save").textContent="Enregistrer";$("editor").showModal();if(qty){$("quantity").focus();$("quantity").select()}else if(!row)$("name").focus()}
 document.querySelector("[data-close]").onclick=()=>$("editor").close();
