@@ -1,6 +1,7 @@
 [build]
-  command = "echo 'Publishing REBORN'"
-  publish = "reborn"
+  command = "node inventory/build.mjs"
+  publish = "inventory/dist"
+  functions = "inventory/functions"
 
 [[redirects]]
   from = "/*"
@@ -14,3 +15,4 @@
     Referrer-Policy = "no-referrer"
     X-Robots-Tag = "noindex, nofollow"
     X-Frame-Options = "DENY"
+    Cache-Control = "no-cache"
